@@ -755,7 +755,9 @@ body{font-family:var(--font);background:var(--bg);color:var(--text);min-height:1
 .mx-fix .good{font-size:27px;font-weight:900;color:#1f7a48;}
 .mx-soft{background:#e6f3fd;border-radius:18px;padding:12px 18px;margin:12px 0 0;font-size:17px;line-height:1.5;text-align:center;}
 .mx-all summary{cursor:pointer;font-size:17px;font-weight:700;text-align:center;padding:10px;}
-.mx-set h3{font-size:16px;margin:0 0 10px;}
+.ai-box h3{font-size:16px;margin:0 0 10px;}
+.set-page{display:grid;gap:14px;max-width:600px;}
+.set-page .ai-box{margin:0;max-width:none;}
 .mx-set-row{display:flex;gap:12px;align-items:flex-start;cursor:pointer;line-height:1.5;}
 .mx-set-row .toggle-switch{flex:none;margin-top:3px;}
 .mx-find{list-style:none;padding:0;margin:0;display:flex;flex-direction:column;gap:8px;}

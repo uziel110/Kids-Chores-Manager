@@ -129,7 +129,7 @@
     <button class="par-tab" onclick="parTab('rewards',this)">🎁 פרסים</button>
     <button class="par-tab" onclick="parTab('children',this)">👧 ילדים</button>
     <button class="par-tab" onclick="parTab('log',this)">📜 לוג</button>
-    <button class="par-tab" onclick="parTab('data',this)">💾 נתונים</button>
+    <button class="par-tab" onclick="parTab('data',this)">⚙️ הגדרות</button>
   </div>
   <div id="pt-appr">
     <div style="font-weight:800;font-size:15px;margin-bottom:9px">ממתין לאישור מטלות</div>
@@ -217,15 +217,23 @@
     </table></div>
   </div>
   <div id="pt-data" style="display:none">
-    <div style="display:flex;flex-direction:column;gap:11px;max-width:360px">
-      <button class="btn-primary" onclick="exportData()" style="width:auto;padding:11px 22px">💾 ייצוא נתונים (גיבוי)</button>
-      <button class="btn-secondary" onclick="document.getElementById('impFile').click()" style="width:auto;padding:10px 22px">📂 ייבוא נתונים</button>
-      <input type="file" id="impFile" accept=".json" style="display:none" onchange="importData(event)">
-      <hr style="border:1px solid var(--border)">
-      <div style="font-size:14px;font-weight:800">שינוי סיסמה</div>
-      <input type="password" id="newPw" placeholder="סיסמה חדשה"
-        style="padding:9px 11px;border-radius:12px;border:2px solid var(--border);font-family:var(--font);font-size:14px;background:var(--bg)">
-      <button class="btn-primary" onclick="changePw()" style="width:auto;padding:10px 22px">שמור סיסמה</button>
+    <div class="set-page">
+      <div id="mishnaExamSettings"></div>
+      <div id="mishnaAiSettings"></div>
+      <section class="ai-box">
+        <h3>💾 גיבוי</h3>
+        <p>הקובץ כולל את כל הנתונים. ייבוא מחליף את מה שיש כאן עכשיו.</p>
+        <div class="ai-row">
+          <button class="btn-primary" onclick="exportData()">ייצוא נתונים</button>
+          <button class="btn-secondary" onclick="document.getElementById('impFile').click()">ייבוא נתונים</button>
+        </div>
+        <input type="file" id="impFile" accept=".json" style="display:none" onchange="importData(event)">
+      </section>
+      <section class="ai-box">
+        <h3>🔐 סיסמת הורים</h3>
+        <div class="fg"><label for="newPw">סיסמה חדשה</label><input type="password" id="newPw" autocomplete="new-password"></div>
+        <div class="ai-row"><button class="btn-primary" onclick="changePw()">שמירת הסיסמה</button></div>
+      </section>
     </div>
   </div>
 </div>

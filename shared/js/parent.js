@@ -33,6 +33,14 @@ function parTab(name, btn) {
   if (name === 'children') loadChildTable();
   if (name === 'chores')   { loadChoreTable(); _resetChorePanel(); }
   if (name === 'rewards')  loadRewardTable();
+  if (name === 'data')     loadSettingsTab();
+}
+
+/* ── Settings tab ── */
+function loadSettingsTab() {
+  const exam = document.getElementById('mishnaExamSettings'), ai = document.getElementById('mishnaAiSettings');
+  if (exam && typeof MishnaExam !== 'undefined') MishnaExam.renderSettings(exam);
+  if (ai && typeof MishnaAI !== 'undefined') MishnaAI.renderSettings(ai);
 }
 
 /* ── Approvals ── */
@@ -905,11 +913,7 @@ async function loadMishnaSettingsPanel() {
             </div>
           </div>`;
       }).join('')}
-    </div>
-    <div id="mishnaExamSettings"></div>
-    <div id="mishnaAiSettings"></div>`;
-  if (typeof MishnaExam !== 'undefined') MishnaExam.renderSettings(document.getElementById('mishnaExamSettings'));
-  if (typeof MishnaAI !== 'undefined') MishnaAI.renderSettings(document.getElementById('mishnaAiSettings'));
+    </div>`;
 }
 
 async function toggleMishnaChild(childId, taskId, chk) {
