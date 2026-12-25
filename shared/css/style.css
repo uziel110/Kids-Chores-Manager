@@ -643,14 +643,14 @@ body{font-family:var(--font);background:var(--bg);color:var(--text);min-height:1
 .msr-name{font-size:14px;font-weight:800;}
 .msr-pts-row{display:flex;align-items:center;gap:8px;margin-right:auto;}
 
-/* star rating picker for approvals */
-.star-picker-wrap{width:100%;text-align:center;}
-.star-picker-label{font-size:11px;font-weight:700;color:var(--muted);margin-bottom:6px;}
-.star-picker{display:flex;gap:4px;justify-content:center;flex-wrap:wrap;}
-.star-pick-btn{background:var(--bg);border:2px solid var(--border);border-radius:10px;padding:5px 8px;font-family:var(--font);font-size:11px;font-weight:700;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:1px;transition:all .15s;min-width:44px;}
-.star-pick-btn:hover{background:var(--orange);border-color:var(--orange);color:#fff;}
-.star-pct{font-size:9px;color:var(--muted);}
-.star-pick-btn:hover .star-pct{color:rgba(255,255,255,.8);}
+/* star rating picker for approvals — 5 stars, hover highlights 1..N */
+.star-rate-wrap{width:100%;text-align:center;}
+.star-rate-label{font-size:12px;font-weight:700;color:var(--muted);margin-bottom:6px;}
+.star-rate-num{color:var(--orange);font-size:14px;}
+.star-rate{display:inline-flex;gap:4px;justify-content:center;direction:ltr;}
+.star-rate-btn{background:none;border:none;padding:2px 4px;font-size:30px;line-height:1;cursor:pointer;color:#d4d4d4;transition:transform .1s,color .1s;font-family:inherit;}
+.star-rate-btn.lit{color:var(--orange);text-shadow:0 0 6px rgba(255,165,0,.35);}
+.star-rate-btn:hover{transform:scale(1.18);}
 
 /* expired chore card */
 .expired-card{opacity:.75;border-right:3px solid var(--red)!important;}

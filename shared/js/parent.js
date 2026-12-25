@@ -128,20 +128,36 @@ async function loadExpiredRuns() {
 function showRunStars(runId, btn) {
   const btns = btn.closest('.appr-btns');
   btns.innerHTML = `
-    <div class="star-picker-wrap">
-      <div class="star-picker-label">ציון לביצוע:</div>
-      <div class="star-picker">
-        ${[1,2,3,4,5].map(s => `<button class="star-pick-btn" onclick="approveRunWithRating('${runId}',${s})" title="${s} כוכבים — ${Math.round(s/5*100)}%">
-          ${'⭐'.repeat(s)}<span class="star-pct">${Math.round(s/5*100)}%</span>
-        </button>`).join('')}
+    <div class="star-rate-wrap" data-run-id="${runId}">
+      <div class="star-rate-label">בחר ציון: <span class="star-rate-num">5</span>/5</div>
+      <div class="star-rate" dir="ltr">
+        ${[1,2,3,4,5].map(s => `<button class="star-rate-btn lit" data-rating="${s}" type="button"
+            onmouseenter="hoverRunStars(this,${s})"
+            onclick="approveRunWithRating('${runId}',${s})"
+            title="${s} כוכבים — ${Math.round(s/5*100)}%">★</button>`).join('')}
       </div>
     </div>`;
+  const wrap = btns.querySelector('.star-rate-wrap');
+  wrap.querySelector('.star-rate').addEventListener('mouseleave', () => hoverRunStars(wrap, 5));
+}
+
+function hoverRunStars(refEl, rating) {
+  const wrap = refEl.closest('.star-rate-wrap');
+  if (!wrap) return;
+  wrap.querySelectorAll('.star-rate-btn').forEach(b => {
+    b.classList.toggle('lit', parseInt(b.dataset.rating) <= rating);
+  });
+  const numEl = wrap.querySelector('.star-rate-num');
+  if (numEl) numEl.textContent = rating;
 }
 
 async function approveRunWithRating(id, rating) {
-  await api(`/api/runs/${id}/approve`, 'POST', { rating });
+  const res = await api(`/api/runs/${id}/approve`, 'POST', { rating });
   confetti();
-  toast(`✅ מטלה אושרה ${'⭐'.repeat(rating)}! נקודות נוספו 🌟`, 'ok');
+  const bonus  = res?.persistence_bonus || 0;
+  const streak = res?.streak || 1;
+  const extra  = bonus > 0 ? ` 🔥 בונוס התמדה +${bonus} (${streak} ימים ברצף)` : '';
+  toast(`✅ מטלה אושרה ${'⭐'.repeat(rating)}! נקודות נוספו 🌟${extra}`, 'ok');
   await loadApprovals(); await refreshHome();
 }
 

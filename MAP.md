@@ -242,7 +242,7 @@ POST       /api/import
 
 ```bash
 # Python
-C:\Users\uziel\AppData\Local\Python\bin\python.exe -m uvicorn main:app --host 0.0.0.0 --port 8000
+python -m uvicorn main:app --host 0.0.0.0 --port 8000
 
 # דרך Task Scheduler: install_scheduler.bat
 # ניהול: manage_scheduler.bat

@@ -53,6 +53,106 @@ def is_birthday_today(bd: str) -> bool:
 DAY_HE = {"sunday":"ראשון","monday":"שני","tuesday":"שלישי",
            "wednesday":"רביעי","thursday":"חמישי","friday":"שישי","saturday":"שבת"}
 
+WEEKDAY_NAME = {0:"monday",1:"tuesday",2:"wednesday",3:"thursday",4:"friday",5:"saturday",6:"sunday"}
+
+try:
+    from pyluach.dates import GregorianDate as _PyluachGreg
+    _HAS_PYLUACH = True
+except Exception:
+    _HAS_PYLUACH = False
+
+PERSISTENCE_BONUS_CAP = 5  # max +N bonus per approval
+
+def is_skip_day(d: date) -> bool:
+    """Shabbat or Jewish holiday — these days do NOT break a persistence streak."""
+    if d.weekday() == 5:  # Saturday
+        return True
+    if _HAS_PYLUACH:
+        try:
+            h = _PyluachGreg(d.year, d.month, d.day).to_heb()
+            # Yom-tov / chag (Israel calendar). Chol-hamoed days still count as regular.
+            if h.holiday(israel=True, hebrew=False):
+                name = h.holiday(israel=True, hebrew=False)
+                # Skip only major chag days. Chol-hamoed should still count.
+                if "Chol" not in name and "Hamoed" not in name and "Erev" not in name:
+                    return True
+        except Exception:
+            pass
+    return False
+
+def _chore_scheduled_on(ch: dict, d: date) -> bool:
+    """Whether this chore is supposed to occur on weekday d (per its repeat config)."""
+    rep  = ch.get("repeat_type", "daily")
+    days = [x.lower() for x in ch.get("repeat_days", [])]
+    wd   = WEEKDAY_NAME[d.weekday()]
+    if rep == "daily" or rep == "once":
+        return True
+    if rep == "weekly":
+        return (not days) or wd in days
+    if rep == "every_n_weeks":
+        if days and wd not in days:
+            return False
+        interval = ch.get("repeat_interval", 1) or 1
+        epoch = date(2024, 1, 7)
+        return ((d - epoch).days // 7) % interval == 0
+    return True
+
+def _chore_done_on(data: dict, child_id: str, chore_id: str, d: date) -> bool:
+    iso = d.isoformat()
+    for r in data.get("chore_runs", []):
+        if r.get("status") != "done": continue
+        if r.get("child_id") != child_id or r.get("chore_id") != chore_id: continue
+        when = (r.get("finished_at") or r.get("started_at") or "")[:10]
+        if when == iso:
+            return True
+    return False
+
+def chore_streak(data: dict, child_id: str, chore_id: str, today: date) -> int:
+    """Consecutive-day streak ending today (inclusive). Skip-days (Shabbat/chag) and
+    days the chore wasn't scheduled don't count and don't break the streak."""
+    ch = next((c for c in data.get("chores", []) if c["id"] == chore_id), None)
+    if not ch or ch.get("repeat_type") == "once":
+        return 1  # no streak concept; today counts as 1
+    streak = 1  # today (the run being approved)
+    d = today - timedelta(days=1)
+    # Don't walk back forever — 60 days is plenty
+    for _ in range(60):
+        if is_skip_day(d) or not _chore_scheduled_on(ch, d):
+            d -= timedelta(days=1); continue
+        if _chore_done_on(data, child_id, chore_id, d):
+            streak += 1
+            d -= timedelta(days=1)
+        else:
+            break
+    return streak
+
+def _mishna_done_on(data: dict, child_id: str, task_id: str, d: date) -> bool:
+    iso = d.isoformat()
+    for i in data.get("mishna_items", []):
+        if i.get("status") != "parent_approved": continue
+        if i.get("child_id") != child_id or i.get("task_id") != task_id: continue
+        when = (i.get("reviewed_at") or i.get("child_done_at") or "")[:10]
+        if when == iso:
+            return True
+    return False
+
+def mishna_streak(data: dict, child_id: str, task_id: str, today: date) -> int:
+    streak = 1
+    d = today - timedelta(days=1)
+    for _ in range(60):
+        if is_skip_day(d):
+            d -= timedelta(days=1); continue
+        if _mishna_done_on(data, child_id, task_id, d):
+            streak += 1
+            d -= timedelta(days=1)
+        else:
+            break
+    return streak
+
+def persistence_bonus(streak: int) -> int:
+    """Streak 1 → 0 bonus; 2 → +1; 3 → +2; …; capped at PERSISTENCE_BONUS_CAP."""
+    return max(0, min(streak - 1, PERSISTENCE_BONUS_CAP))
+
 def chore_time_status(ch: dict):
     now = datetime.now()
     today_str = now.strftime("%A").lower()
@@ -598,11 +698,19 @@ async def approve_run(rid: str, payload: dict = {}):
                 except:
                     mins = 0
                 pts = max(1, round(ch["points"] * rating / 5))
+                # Mark approved first so streak helper sees today's run as 'done'
+                r["finished_at"] = r.get("finished_at") or now_str()
+                today_d = date.fromisoformat(r["finished_at"][:10])
+                streak = chore_streak(data, r["child_id"], r["chore_id"], today_d)
+                bonus  = persistence_bonus(streak)
+                r["streak"] = streak
+                r["persistence_bonus"] = bonus
+                total = pts + bonus
                 for child in data["children"]:
                     if child["id"] == r["child_id"]:
-                        child["points"]             = child.get("points", 0) + pts
-                        child["weekly_points"]      = child.get("weekly_points", 0) + pts
-                        child["total_points"]       = child.get("total_points", 0) + pts
+                        child["points"]             = child.get("points", 0) + total
+                        child["weekly_points"]      = child.get("weekly_points", 0) + total
+                        child["total_points"]       = child.get("total_points", 0) + total
                         child["total_chores"]       = child.get("total_chores", 0) + 1
                         child["total_time_minutes"] = child.get("total_time_minutes", 0) + mins
                         child["weekly_chores"]      = child.get("weekly_chores", 0) + 1
@@ -613,6 +721,13 @@ async def approve_run(rid: str, payload: dict = {}):
                             "points": pts, "reason": reason,
                             "date": now_str(), "minutes": mins,
                         })
+                        if bonus > 0:
+                            data["points_history"].append({
+                                "id": gen_id(), "child_id": r["child_id"],
+                                "points": bonus,
+                                "reason": f"🔥 בונוס התמדה: {streak} ימים ברצף — {ch['title']}",
+                                "date": now_str(), "minutes": 0,
+                            })
                         break
             save_data(data)
             return r
@@ -1062,16 +1177,29 @@ async def mishna_item_approve(iid: str):
             i["reviewed_at"] = now_str()
             task = next((t for t in data["mishna_tasks"] if t["id"] == i["task_id"]), None)
             pts = task["points_per_mishna"] if task else 10
+            today_d = date.fromisoformat(i["reviewed_at"][:10])
+            streak = mishna_streak(data, i["child_id"], i["task_id"], today_d)
+            bonus  = persistence_bonus(streak)
+            i["streak"] = streak
+            i["persistence_bonus"] = bonus
+            total = pts + bonus
             for c in data["children"]:
                 if c["id"] == i["child_id"]:
-                    c["points"]        = c.get("points", 0) + pts
-                    c["weekly_points"] = c.get("weekly_points", 0) + pts
-                    c["total_points"]  = c.get("total_points", 0) + pts
+                    c["points"]        = c.get("points", 0) + total
+                    c["weekly_points"] = c.get("weekly_points", 0) + total
+                    c["total_points"]  = c.get("total_points", 0) + total
                     label = f'משנה: {i["masechet"]} פ"{_he_num(i["perek_num"])} מ"{_he_num(i["mishna_num"])}'
                     data["points_history"].append({
                         "id": gen_id(), "child_id": i["child_id"],
                         "points": pts, "reason": label, "date": now_str(),
                     })
+                    if bonus > 0:
+                        data["points_history"].append({
+                            "id": gen_id(), "child_id": i["child_id"],
+                            "points": bonus,
+                            "reason": f"🔥 בונוס התמדה במשנה: {streak} ימים ברצף",
+                            "date": now_str(),
+                        })
                     break
             save_data(data)
             return i
