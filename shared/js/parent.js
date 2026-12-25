@@ -372,6 +372,22 @@ async function delChild(id, name) {
 }
 
 /* ── Avatar/color/photo pickers ── */
+/* Phone photos are several MB; shrink before they go into the saved data */
+async function readPhoto(file, max = 480) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    const k = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+    const c = document.createElement('canvas');
+    c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
+    const g = c.getContext('2d');
+    g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+    g.drawImage(img, 0, 0, c.width, c.height);
+    return c.toDataURL('image/jpeg', 0.85);
+  } finally { URL.revokeObjectURL(url); }
+}
 function initAvPicker(sel) {
   S.selAvatar = sel || '⭐';
   document.getElementById('avPicker').innerHTML = KID_AVATARS.map(a =>
@@ -405,15 +421,12 @@ function updateChildPreview() {
     prev.className  = 'photo-emoji-preview';
   }
 }
-function onPhotoUpload(e) {
+async function onPhotoUpload(e) {
   const file = e.target.files[0]; if (!file) return;
-  const reader = new FileReader();
-  reader.onload = ev => {
-    S.selPhoto = ev.target.result;
-    document.getElementById('cPhoto').value = S.selPhoto;
-    updateChildPreview();
-  };
-  reader.readAsDataURL(file);
+  try { S.selPhoto = await readPhoto(file); }
+  catch { toast('לא ניתן לקרוא את התמונה', 'err'); return; }
+  document.getElementById('cPhoto').value = S.selPhoto;
+  updateChildPreview();
 }
 function clearPhoto() {
   S.selPhoto = null;
@@ -771,16 +784,15 @@ function _getCheckedChildIds(containerId) {
 }
 
 /* ── Reward photo upload ── */
-function onRewPhotoUpload(e) {
+async function onRewPhotoUpload(e) {
   const file = e.target.files[0]; if (!file) return;
-  const reader = new FileReader();
-  reader.onload = ev => {
-    document.getElementById('rPhoto').value = ev.target.result;
-    const prev = document.getElementById('rewPhotoPreview');
-    prev.innerHTML = `<img src="${ev.target.result}" style="width:100%;height:100%;object-fit:cover;border-radius:50%">`;
-    prev.className  = 'photo-emoji-preview';
-  };
-  reader.readAsDataURL(file);
+  let photo;
+  try { photo = await readPhoto(file); }
+  catch { toast('לא ניתן לקרוא את התמונה', 'err'); return; }
+  document.getElementById('rPhoto').value = photo;
+  const prev = document.getElementById('rewPhotoPreview');
+  prev.innerHTML = `<img src="${photo}" style="width:100%;height:100%;object-fit:cover;border-radius:50%">`;
+  prev.className  = 'photo-emoji-preview';
 }
 function clearRewPhoto() {
   document.getElementById('rPhoto').value = '';
@@ -893,7 +905,9 @@ async function loadMishnaSettingsPanel() {
             </div>
           </div>`;
       }).join('')}
-    </div>`;
+    </div>
+    <div id="mishnaAiSettings"></div>`;
+  if (typeof MishnaAI !== 'undefined') MishnaAI.renderSettings(document.getElementById('mishnaAiSettings'));
 }
 
 async function toggleMishnaChild(childId, taskId, chk) {

@@ -46,3 +46,7 @@ desktop.ini
 
 # Logs
 *.log
+
+# Cloudflare
+.wrangler/
+.dev.vars

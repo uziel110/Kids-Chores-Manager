@@ -125,6 +125,16 @@ REWARD PHOTO → TOGGLE SWITCH → CHORE FILTER BAR → KEYFRAMES → RESPONSIVE
 **Reward photo**: `onRewPhotoUpload()`, `clearRewPhoto()`  
 **Emoji picker**: `buildEmojiPicker()`, `switchEmojiCat()`, `renderEmojiGrid()`, `pickEmoji()`, `toggleEmojiPicker()`, `closeEmojiPicker()`
 
+### בחינת משניות בעל פה (shared/js, shared/mishna)
+- `mishna_exam.js` — מסך הבחינה, הציון והניסוח. נפתח מהכפתור "🎤 היבחן" ב-`mishna.js`, והתוצאה נשמרת ב-`item.exam` ומוצגת להורה באישורים
+- `mishna_engine.js` — השוואה של מה שנשמע לנוסח. שמיעה לבדה לא קובעת טעות
+- `mishna_mic.js` — סינון רעשי רקע (כרום במחשב בלבד)
+- `mishna_ai.js` — חיבור לא חובה לשירות תמלול לבחירת ההורה, נשמר רק בדפדפן
+- `shared/mishna/<slug>.json` — נוסח מנוקד, `[פרק][משנה]`. תורת אמת דרך ספריא, CC BY-NC: לשימוש לא מסחרי ועם קרדיט
+
+### גרסת האתר (web/)
+אותם מסכים בלי שרת ביתי. ראו `web/README.md`. **שינוי ב-endpoint של `main.py` צריך להיכנס גם ל-`web/js/backend.js`.**
+
 ### onboarding.js
 IIFE — לא מגדיר globals חוץ מ-`window.startOnboarding()`.  
 מכיל:
