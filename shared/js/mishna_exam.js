@@ -91,6 +91,31 @@
     'language-not-supported': 'הדפדפן הזה לא מזהה עברית. נסו בכרום.'
   };
 
+  /* ══════════ צלילים ══════════ */
+  // רכים ונמוכים, ורק כשהמיקרופון סגור, כדי שזיהוי הדיבור לא ישמע אותם. אין צליל של כישלון.
+  const SOUND = 'mishna_sound';
+  const Chime = (() => {
+    const SCALE = [523.25, 587.33, 659.25, 783.99, 880]; // פנטטוני: כל רצף נשמע נעים
+    let ctx, out;
+    const on = () => localStorage.getItem(SOUND) !== '0';
+    function hush() { if (!out) return; const o = out; out = null; o.gain.setTargetAtTime(0, ctx.currentTime, .02); setTimeout(() => o.disconnect(), 200); }
+    function note(freq, after = 0, vol = .05, len = .5) {
+      if (!on()) return;
+      try {
+        ctx ||= new AudioContext(); if (ctx.state === 'suspended') ctx.resume();
+        if (!out) { out = ctx.createGain(); out.connect(ctx.destination); }
+        const o = ctx.createOscillator(), g = ctx.createGain(), t = ctx.currentTime + after;
+        o.type = 'sine'; o.frequency.value = freq;
+        g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + .03); g.gain.exponentialRampToValueAtTime(.0001, t + len);
+        o.connect(g); g.connect(out); o.start(t); o.stop(t + len + .05);
+      } catch { /* בלי צליל, הבחינה ממשיכה */ }
+    }
+    return {
+      hush, step: n => note(SCALE[[0, 2, 1, 3, 2, 4][n % 6]], 0, .03, .35), arrive: () => note(783.99, 0, .04),
+      result: () => [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => note(f, i * .13, .05, .8))
+    };
+  })();
+
   /* ══════════ מסך הבחינה ══════════ */
   const OWL = `<svg class="mx-owl" viewBox="0 0 120 124" aria-hidden="true">
     <g class="ears"><path d="M24 40 20 8l26 16z" fill="#7C5CE0"/><path d="M96 40l4-32-26 16z" fill="#7C5CE0"/></g>
@@ -100,7 +125,8 @@
     <circle cx="42" cy="52" r="19" fill="#fff"/><circle cx="78" cy="52" r="19" fill="#fff"/>
     <g class="eyes"><circle cx="44" cy="53" r="9" fill="#2D2D2D"/><circle cx="76" cy="53" r="9" fill="#2D2D2D"/><circle cx="47" cy="50" r="3" fill="#fff"/><circle cx="79" cy="50" r="3" fill="#fff"/></g>
     <path class="glad" d="M33 55q9-12 18 0M69 55q9-12 18 0" fill="none" stroke="#2D2D2D" stroke-width="5" stroke-linecap="round"/>
-    <path d="M53 62h14l-7 12z" fill="#FF8C42"/><path d="M42 117v5M50 117v5M70 117v5M78 117v5" stroke="#FF8C42" stroke-width="5" stroke-linecap="round"/></svg>`;
+    <path d="M53 62h14l-7 12z" fill="#FF8C42"/><path d="M42 117v5M50 117v5M70 117v5M78 117v5" stroke="#FF8C42" stroke-width="5" stroke-linecap="round"/>
+    <g class="lens"><path d="M91 67l15 17" stroke="#5B3FBF" stroke-width="8" stroke-linecap="round"/><circle cx="78" cy="52" r="21" fill="#BDEBFF" fill-opacity=".45" stroke="#5B3FBF" stroke-width="6"/></g></svg>`;
 
   function open(item, onSend, child) {
     const root = document.createElement('div'), title = `${item.masechet} פרק ${heNum(item.perek_num)} משנה ${heNum(item.mishna_num)}`;
@@ -116,6 +142,7 @@
           <p data-e="full" class="mx-text" hidden></p>
           <div data-e="opts" class="mx-opts" hidden></div>
           <div data-e="path" class="mx-path" aria-hidden="true" hidden><i></i><span class="mx-kid">${avatarHtml(child)}</span><b>⭐</b></div>
+          <div data-e="load" class="mx-path mx-load" role="progressbar" aria-label="בודק את מה שנאמר"><i></i><span class="mx-kid">${avatarHtml(child)}</span><b>🏁</b></div>
           <button type="button" data-a="rec" data-e="rec" class="mx-rec" disabled></button>
           <div class="mx-row">
             <button type="button" data-a="held" data-e="held" class="main" hidden>✅ סיימתי, אפשר לבדוק</button>
@@ -129,7 +156,7 @@
     document.body.append(root);
     const before = document.activeElement, el = {};
     root.querySelectorAll('[data-e]').forEach(e => { el[e.dataset.e] = e; });
-    let words = [], chapterWords = [], st = null, session = null, held = null, closed = false;
+    let words = [], chapterWords = [], st = null, session = null, held = null, closed = false, check = null;
     let ai = typeof MishnaAI !== 'undefined' ? MishnaAI.active() : null;
     const awake = setInterval(() => { if (session && typeof resetSS === 'function') resetSS(); }, 20000); // שומר המסך לא יקפוץ באמצע דקלום
 
@@ -145,9 +172,29 @@
       if (session) big(WAVE, 'סיימתי'); else big('🎤', held ? 'המשך' : st && st.phase === 'check' ? 'לענות' : 'התחלה');
       el.path.hidden = !(session || held) || !!ai || !st || st.phase !== 'first';
     }
+    // בזמן הבדיקה הדמות רצה לדגל. אי אפשר לדעת כמה זמן הבדיקה תיקח, ולכן היא מאטה לקראת הסוף ומגיעה רק כשיש תשובה
+    function startCheck() {
+      let steps = 0, nextStep = 350;
+      const from = Date.now(), pace = ai ? 6000 : 900, p = v => el.load.style.setProperty('--p', v);
+      const tick = () => {
+        const t = Date.now() - from;
+        p(.9 * (1 - Math.exp(-t / pace)));
+        if (t >= nextStep) { Chime.step(steps++); nextStep = t + (t < 5000 ? 420 : 1600); } // בהמתנה ארוכה הצלילים מתמעטים
+        const say = t > 15000 ? 'זה לוקח קצת יותר זמן. עוד רגע…' : t > 5000 ? 'כמעט סיימתי לבדוק…' : 'בודק מה אמרת…';
+        if (el.ask.textContent !== say) el.ask.textContent = say;
+      };
+      check = { from, stop() { clearInterval(timer); clearTimeout(check.end); check = null; root.classList.remove('checking'); }, arrive() { clearInterval(timer); p(1); Chime.arrive(); } };
+      const timer = setInterval(tick, 100);
+      note(''); peek(false); p(0); tick(); root.classList.add('checking');
+    }
+    // לפחות שנייה, כדי שהמסך לא יהבהב, ואז הדמות מגיעה לדגל וממשיכים
+    function endCheck(next) {
+      const c = check;
+      c.end = setTimeout(() => { c.arrive(); c.end = setTimeout(() => { c.stop(); next(); }, 450); }, Math.max(0, 1000 - (Date.now() - c.from)));
+    }
     const canHear = () => window.isSecureContext && !!(ai || SR);
-    function abort() { if (session) session.kill(); session = null; held = null; el.held.hidden = true; }
-    function close() { if (closed) return; closed = true; abort(); clearInterval(awake); document.removeEventListener('keydown', onKey); root.remove(); if (before && before.focus) before.focus(); }
+    function abort() { if (check) check.stop(); if (session) session.kill(); session = null; held = null; el.held.hidden = true; }
+    function close() { if (closed) return; closed = true; Chime.hush(); abort(); clearInterval(awake); document.removeEventListener('keydown', onKey); root.remove(); if (before && before.focus) before.focus(); }
     const onKey = e => { if (e.key === 'Escape') close(); };
     document.addEventListener('keydown', onKey);
 
@@ -163,13 +210,20 @@
     }
 
     function record() {
-      if (session) { el.rec.disabled = true; big('⏳', 'רגע…'); el.ask.textContent = 'בודק…'; session.stop(); return; }
+      if (check) return;
+      if (session) { startCheck(); session.stop(); return; }
+      Chime.hush();
       const seed = held && held.segs; held = null; el.held.hidden = true; el.browser.hidden = true;
       const asked = el.ask.innerHTML;
       note(''); peek(false);
       if (st.phase === 'first') el.ask.textContent = 'אני מקשיב. בסוף לוחצים שוב על הכפתור.';
       const onDone = (segs, err, info, byUser) => {
         if (session !== mine || closed) return;
+        if (check && segs.length) return endCheck(() => done(segs, err, info, byUser));
+        if (check) check.stop();
+        done(segs, err, info, byUser);
+      };
+      const done = (segs, err, info, byUser) => {
         session = null; button(); el.ask.innerHTML = asked;
         if (!byUser && segs.length) return pause(segs, err, info);
         if (err && err.service) { note(`התמלול לא הצליח. ${err.service}`); el.browser.hidden = !SR; }
@@ -268,6 +322,7 @@
       el.out.querySelector('[data-a=send]').onclick = () => { close(); onSend(exam); };
       el.out.querySelector('[data-a=again]').onclick = () => { reset(); root.scrollTo(0, 0); };
       root.scrollTo(0, 0);
+      if (c.value !== null) Chime.result();
       if (c.value === 100 && !c.review && typeof confetti === 'function') confetti();
     }
 
@@ -275,7 +330,7 @@
       const b = e.target.closest('[data-a]'); if (!b) return;
       ({
         close, rec: record, peek: () => peek(el.full.hidden),
-        held: () => { const h = held; held = null; el.held.hidden = true; note(''); button(); take(h.segs, h.info); },
+        held: () => { const h = held; held = null; el.held.hidden = true; note(''); button(); startCheck(); endCheck(() => take(h.segs, h.info)); },
         skip: () => { abort(); note(''); el.browser.hidden = true; st.k++; step(); },
         browser: () => { ai = null; el.browser.hidden = true; note(''); button(); }
       }[b.dataset.a] || (() => {}))();
@@ -345,9 +400,12 @@
       <div class="ai-box mx-set"><h3>🎤 בחינה בעל פה</h3>
         <label class="mx-set-row"><span class="toggle-switch"><input type="checkbox" id="mxFilter" ${can && filterOn() ? 'checked' : ''} ${can ? '' : 'disabled'}><span class="toggle-slider"></span></span>
           <span><b>סינון רעשי רקע</b><br>${can ? 'מחליש קולות רחוקים מהמיקרופון. חל על המכשיר הזה בלבד, ורק עם זיהוי הדיבור של הדפדפן.' : 'לא זמין בדפדפן הזה. צריך כרום עדכני במחשב.'}</span></label>
+        <label class="mx-set-row"><span class="toggle-switch"><input type="checkbox" id="mxSound" ${localStorage.getItem(SOUND) !== '0' ? 'checked' : ''}><span class="toggle-slider"></span></span>
+          <span><b>צלילים עדינים</b><br>בזמן הבדיקה ובסיום. לא מתנגנים בזמן שהילד מדבר.</span></label>
         <p>את זיהוי הדיבור עושה הדפדפן. בכרום הקול נשלח בדרך כלל לשרתי גוגל. האפליקציה לא שומרת הקלטות.</p>
         <p>נוסח המשנה: תורת אמת, דרך <a href="https://www.sefaria.org/texts/Mishnah" target="_blank" rel="noopener">ספריא</a>, ברישיון <a href="https://creativecommons.org/licenses/by-nc/4.0/deed.he" target="_blank" rel="noopener">CC BY-NC</a>, לשימוש לא מסחרי.</p>
       </div>`;
+    el.querySelector('#mxSound').onchange = e => localStorage.setItem(SOUND, e.target.checked ? '1' : '0');
     el.querySelector('#mxFilter').onchange = e => { filterFailed = false; localStorage.setItem(FILTER, e.target.checked ? '1' : '0'); };
   }
 
