@@ -18,9 +18,11 @@ app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], all
 BASE_DIR   = os.path.dirname(os.path.abspath(__file__))
 DATA_FILE  = os.path.join(BASE_DIR, "data.json")
 STATIC_DIR = os.path.join(BASE_DIR, "static")
+SHARED_DIR = os.path.join(BASE_DIR, "shared")
 PHOTOS_DIR = os.path.join(BASE_DIR, "photos")
 os.makedirs(PHOTOS_DIR, exist_ok=True)
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+app.mount("/shared", StaticFiles(directory=SHARED_DIR), name="shared")
 app.mount("/photos", StaticFiles(directory=PHOTOS_DIR), name="photos")
 
 # ─── helpers ──────────────────────────────────────────────────────────────
@@ -50,6 +52,106 @@ def is_birthday_today(bd: str) -> bool:
 
 DAY_HE = {"sunday":"ראשון","monday":"שני","tuesday":"שלישי",
            "wednesday":"רביעי","thursday":"חמישי","friday":"שישי","saturday":"שבת"}
+
+WEEKDAY_NAME = {0:"monday",1:"tuesday",2:"wednesday",3:"thursday",4:"friday",5:"saturday",6:"sunday"}
+
+try:
+    from pyluach.dates import GregorianDate as _PyluachGreg
+    _HAS_PYLUACH = True
+except Exception:
+    _HAS_PYLUACH = False
+
+PERSISTENCE_BONUS_CAP = 5  # max +N bonus per approval
+
+def is_skip_day(d: date) -> bool:
+    """Shabbat or Jewish holiday — these days do NOT break a persistence streak."""
+    if d.weekday() == 5:  # Saturday
+        return True
+    if _HAS_PYLUACH:
+        try:
+            h = _PyluachGreg(d.year, d.month, d.day).to_heb()
+            # Yom-tov / chag (Israel calendar). Chol-hamoed days still count as regular.
+            if h.holiday(israel=True, hebrew=False):
+                name = h.holiday(israel=True, hebrew=False)
+                # Skip only major chag days. Chol-hamoed should still count.
+                if "Chol" not in name and "Hamoed" not in name and "Erev" not in name:
+                    return True
+        except Exception:
+            pass
+    return False
+
+def _chore_scheduled_on(ch: dict, d: date) -> bool:
+    """Whether this chore is supposed to occur on weekday d (per its repeat config)."""
+    rep  = ch.get("repeat_type", "daily")
+    days = [x.lower() for x in ch.get("repeat_days", [])]
+    wd   = WEEKDAY_NAME[d.weekday()]
+    if rep == "daily" or rep == "once":
+        return True
+    if rep == "weekly":
+        return (not days) or wd in days
+    if rep == "every_n_weeks":
+        if days and wd not in days:
+            return False
+        interval = ch.get("repeat_interval", 1) or 1
+        epoch = date(2024, 1, 7)
+        return ((d - epoch).days // 7) % interval == 0
+    return True
+
+def _chore_done_on(data: dict, child_id: str, chore_id: str, d: date) -> bool:
+    iso = d.isoformat()
+    for r in data.get("chore_runs", []):
+        if r.get("status") != "done": continue
+        if r.get("child_id") != child_id or r.get("chore_id") != chore_id: continue
+        when = (r.get("finished_at") or r.get("started_at") or "")[:10]
+        if when == iso:
+            return True
+    return False
+
+def chore_streak(data: dict, child_id: str, chore_id: str, today: date) -> int:
+    """Consecutive-day streak ending today (inclusive). Skip-days (Shabbat/chag) and
+    days the chore wasn't scheduled don't count and don't break the streak."""
+    ch = next((c for c in data.get("chores", []) if c["id"] == chore_id), None)
+    if not ch or ch.get("repeat_type") == "once":
+        return 1  # no streak concept; today counts as 1
+    streak = 1  # today (the run being approved)
+    d = today - timedelta(days=1)
+    # Don't walk back forever — 60 days is plenty
+    for _ in range(60):
+        if is_skip_day(d) or not _chore_scheduled_on(ch, d):
+            d -= timedelta(days=1); continue
+        if _chore_done_on(data, child_id, chore_id, d):
+            streak += 1
+            d -= timedelta(days=1)
+        else:
+            break
+    return streak
+
+def _mishna_done_on(data: dict, child_id: str, task_id: str, d: date) -> bool:
+    iso = d.isoformat()
+    for i in data.get("mishna_items", []):
+        if i.get("status") != "parent_approved": continue
+        if i.get("child_id") != child_id or i.get("task_id") != task_id: continue
+        when = (i.get("reviewed_at") or i.get("child_done_at") or "")[:10]
+        if when == iso:
+            return True
+    return False
+
+def mishna_streak(data: dict, child_id: str, task_id: str, today: date) -> int:
+    streak = 1
+    d = today - timedelta(days=1)
+    for _ in range(60):
+        if is_skip_day(d):
+            d -= timedelta(days=1); continue
+        if _mishna_done_on(data, child_id, task_id, d):
+            streak += 1
+            d -= timedelta(days=1)
+        else:
+            break
+    return streak
+
+def persistence_bonus(streak: int) -> int:
+    """Streak 1 → 0 bonus; 2 → +1; 3 → +2; …; capped at PERSISTENCE_BONUS_CAP."""
+    return max(0, min(streak - 1, PERSISTENCE_BONUS_CAP))
 
 def chore_time_status(ch: dict):
     now = datetime.now()
@@ -85,6 +187,27 @@ def chore_time_status(ch: dict):
         if ((date.today() - epoch).days // 7) % interval != 0:
             return False, f"כל {interval} שבועות", ""
     return True, "", window_end_iso
+
+def _expire_stale_runs(data: dict) -> bool:
+    """Auto-expire in_progress runs whose deadline has passed. Returns True if anything changed."""
+    now = datetime.now()
+    changed = False
+    for r in data["chore_runs"]:
+        if r["status"] != "in_progress":
+            continue
+        deadline_str = r.get("deadline")
+        if not deadline_str:
+            continue
+        try:
+            if now > datetime.fromisoformat(deadline_str):
+                r["status"] = "expired"
+                r["finished_at"] = deadline_str
+                changed = True
+        except:
+            pass
+    if changed:
+        save_data(data)
+    return changed
 
 def chore_taken_today(ch: dict, all_runs: list, child_id: str = None) -> bool:
     if ch.get("repeat_type") == "once":
@@ -322,6 +445,7 @@ async def get_chores():
 @app.get("/api/chores/for/{child_id}")
 async def chores_for_child(child_id: str):
     data = load_data()
+    _expire_stale_runs(data)
     child = next((migrate_child(c) for c in data["children"] if c["id"] == child_id), None)
     if not child:
         raise HTTPException(404, "Child not found")
@@ -452,6 +576,7 @@ async def del_chore(chid: str):
 @app.get("/api/runs/active")
 async def active_runs():
     data = load_data()
+    _expire_stale_runs(data)
     active = [r for r in data["chore_runs"] if r["status"] in ("in_progress", "waiting_approval")]
     cm  = {c["id"]: migrate_child(c)  for c in data["children"]}
     chm = {ch["id"]: migrate_chore(ch) for ch in data["chores"]}
@@ -460,6 +585,7 @@ async def active_runs():
 @app.get("/api/runs/for-child/{child_id}")
 async def runs_for_child(child_id: str):
     data = load_data()
+    _expire_stale_runs(data)
     runs = [r for r in data["chore_runs"]
             if r["child_id"] == child_id and r["status"] in ("in_progress", "waiting_approval")]
     cm  = {c["id"]: migrate_child(c)  for c in data["children"]}
@@ -540,13 +666,29 @@ async def release_run(rid: str, payload: dict = {}):
             return r
     raise HTTPException(404, "Not found")
 
+@app.get("/api/runs/expired-recent")
+async def expired_recent_runs():
+    data = load_data()
+    _expire_stale_runs(data)
+    today = date.today().isoformat()
+    expired = [r for r in data["chore_runs"]
+               if r["status"] == "expired"
+               and (r.get("finished_at") or r.get("started_at") or "")[:10] == today]
+    cm  = {c["id"]: migrate_child(c)  for c in data["children"]}
+    chm = {ch["id"]: migrate_chore(ch) for ch in data["chores"]}
+    return enrich(expired, cm, chm)
+
 @app.post("/api/runs/{rid}/approve")
-async def approve_run(rid: str):
+async def approve_run(rid: str, payload: dict = {}):
     data = load_data()
     for r in data["chore_runs"]:
         if r["id"] == rid:
+            if r.get("status") == "done":
+                return r  # idempotent — already approved
+            rating = max(1, min(5, int(payload.get("rating", 5))))
             r["status"] = "done"
             r["approved"] = True
+            r["rating"] = rating
             ch = next((c for c in data["chores"] if c["id"] == r["chore_id"]), None)
             if ch:
                 try:
@@ -555,20 +697,37 @@ async def approve_run(rid: str):
                     mins = max(1, int((finished - started).total_seconds() / 60))
                 except:
                     mins = 0
+                pts = max(1, round(ch["points"] * rating / 5))
+                # Mark approved first so streak helper sees today's run as 'done'
+                r["finished_at"] = r.get("finished_at") or now_str()
+                today_d = date.fromisoformat(r["finished_at"][:10])
+                streak = chore_streak(data, r["child_id"], r["chore_id"], today_d)
+                bonus  = persistence_bonus(streak)
+                r["streak"] = streak
+                r["persistence_bonus"] = bonus
+                total = pts + bonus
                 for child in data["children"]:
                     if child["id"] == r["child_id"]:
-                        pts = ch["points"]
-                        child["points"]             = child.get("points", 0) + pts
-                        child["weekly_points"]      = child.get("weekly_points", 0) + pts
-                        child["total_points"]       = child.get("total_points", 0) + pts
+                        child["points"]             = child.get("points", 0) + total
+                        child["weekly_points"]      = child.get("weekly_points", 0) + total
+                        child["total_points"]       = child.get("total_points", 0) + total
                         child["total_chores"]       = child.get("total_chores", 0) + 1
                         child["total_time_minutes"] = child.get("total_time_minutes", 0) + mins
                         child["weekly_chores"]      = child.get("weekly_chores", 0) + 1
+                        stars = "⭐" * rating
+                        reason = f"מטלה: {ch['title']} {stars} ({pts}/{ch['points']})"
                         data["points_history"].append({
                             "id": gen_id(), "child_id": r["child_id"],
-                            "points": pts, "reason": f"מטלה: {ch['title']}",
+                            "points": pts, "reason": reason,
                             "date": now_str(), "minutes": mins,
                         })
+                        if bonus > 0:
+                            data["points_history"].append({
+                                "id": gen_id(), "child_id": r["child_id"],
+                                "points": bonus,
+                                "reason": f"🔥 בונוס התמדה: {streak} ימים ברצף — {ch['title']}",
+                                "date": now_str(), "minutes": 0,
+                            })
                         break
             save_data(data)
             return r
@@ -580,6 +739,27 @@ async def reject_run(rid: str):
     for r in data["chore_runs"]:
         if r["id"] == rid:
             r["status"] = "rejected"
+            save_data(data)
+            return r
+    raise HTTPException(404, "Not found")
+
+# ── runs log ─────────────────────────────────────────────────────────────
+
+@app.get("/api/runs/log")
+async def runs_log():
+    data = load_data()
+    done = [r for r in data["chore_runs"] if r.get("status") == "done"]
+    done.sort(key=lambda r: r.get("finished_at") or r.get("started_at") or "", reverse=True)
+    cm  = {c["id"]: migrate_child(c)  for c in data["children"]}
+    chm = {ch["id"]: migrate_chore(ch) for ch in data["chores"]}
+    return enrich(done, cm, chm)
+
+@app.post("/api/runs/{rid}/soft-delete")
+async def soft_delete_run(rid: str):
+    data = load_data()
+    for r in data["chore_runs"]:
+        if r["id"] == rid:
+            r["deleted"] = not r.get("deleted", False)
             save_data(data)
             return r
     raise HTTPException(404, "Not found")
@@ -902,6 +1082,18 @@ async def add_mishna_task(m: MishnaTaskModel):
     save_data(data)
     return task
 
+@app.put("/api/mishna/tasks/{tid}")
+async def update_mishna_task(tid: str, m: MishnaTaskModel):
+    data = load_data()
+    _migrate_mishna(data)
+    for t in data["mishna_tasks"]:
+        if t["id"] == tid:
+            t["points_per_mishna"] = m.points_per_mishna
+            t["title"] = m.title
+            save_data(data)
+            return t
+    raise HTTPException(404, "Not found")
+
 @app.delete("/api/mishna/tasks/{tid}")
 async def del_mishna_task(tid: str):
     data = load_data()
@@ -985,16 +1177,29 @@ async def mishna_item_approve(iid: str):
             i["reviewed_at"] = now_str()
             task = next((t for t in data["mishna_tasks"] if t["id"] == i["task_id"]), None)
             pts = task["points_per_mishna"] if task else 10
+            today_d = date.fromisoformat(i["reviewed_at"][:10])
+            streak = mishna_streak(data, i["child_id"], i["task_id"], today_d)
+            bonus  = persistence_bonus(streak)
+            i["streak"] = streak
+            i["persistence_bonus"] = bonus
+            total = pts + bonus
             for c in data["children"]:
                 if c["id"] == i["child_id"]:
-                    c["points"]        = c.get("points", 0) + pts
-                    c["weekly_points"] = c.get("weekly_points", 0) + pts
-                    c["total_points"]  = c.get("total_points", 0) + pts
+                    c["points"]        = c.get("points", 0) + total
+                    c["weekly_points"] = c.get("weekly_points", 0) + total
+                    c["total_points"]  = c.get("total_points", 0) + total
                     label = f'משנה: {i["masechet"]} פ"{_he_num(i["perek_num"])} מ"{_he_num(i["mishna_num"])}'
                     data["points_history"].append({
                         "id": gen_id(), "child_id": i["child_id"],
                         "points": pts, "reason": label, "date": now_str(),
                     })
+                    if bonus > 0:
+                        data["points_history"].append({
+                            "id": gen_id(), "child_id": i["child_id"],
+                            "points": bonus,
+                            "reason": f"🔥 בונוס התמדה במשנה: {streak} ימים ברצף",
+                            "date": now_str(),
+                        })
                     break
             save_data(data)
             return i
