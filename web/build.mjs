@@ -9,6 +9,9 @@ cpSync(root + 'shared', out + 'shared', { recursive: true });
 cpSync(root + 'static/js/state.js', out + 'static/js/state.js');
 cpSync(root + 'web/js', out + 'web', { recursive: true });
 for (const f of ['privacy.html', 'web.css', '_headers']) cpSync(root + 'web/' + f, out + f);
+// Cloudflare Pages: הקוד רץ רק ב-/auth, וכל השאר קבצים סטטיים עם _headers
+cpSync(root + 'web/worker.js', out + '_worker.js');
+writeFileSync(out + '_routes.json', JSON.stringify({ version: 1, include: ['/auth/*'], exclude: [] }));
 cpSync(root + 'icon.ico', out + 'favicon.ico');
 
 let html = readFileSync(root + 'static/index.html', 'utf8');

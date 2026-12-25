@@ -1,9 +1,0 @@
-{
-  "name": "kids-chores",
-  "main": "web/worker.js",
-  "compatibility_date": "2026-12-01",
-  "build": { "command": "node web/build.mjs" },
-  "assets": { "directory": "./dist", "binding": "ASSETS", "run_worker_first": ["/auth/*"] },
-  // משתנים שמוגדרים בלוח הבקרה לא נמחקים בפריסה
-  "keep_vars": true
-}

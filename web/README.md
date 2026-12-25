@@ -17,15 +17,15 @@
 
 ```bash
 node --test web/test/store.test.cjs web/test/worker.test.mjs
-npx wrangler dev
+node web/build.mjs && npx wrangler pages dev dist --compatibility-date=2026-12-01
 ```
 
 ## העלאה לאוויר
 
 ### 1. Cloudflare
-1. ב-[לוח הבקרה](https://dash.cloudflare.com) נכנסים ל-Workers & Pages, יוצרים אפליקציה מתוך מאגר GitHub ובוחרים את המאגר הזה.
-2. שם הפרויקט: `kids-chores`. פקודת הבנייה נשארת ריקה, ופקודת הפריסה היא `npx wrangler deploy`.
-3. אחרי הפריסה מקבלים כתובת כמו `https://kids-chores.<שם>.workers.dev`. ה"שם" גלוי לכולם, ולכן כדאי לבחור שם שלא מזהה אתכם.
+1. ב-[לוח הבקרה](https://dash.cloudflare.com) נכנסים ל-Workers & Pages, לוחצים Create application, וממשיכים ל-**Pages** (לא Worker). מייבאים את המאגר הזה מ-GitHub.
+2. ענף: `main`. פקודת הבנייה: `node web/build.mjs`. תיקיית הפלט: `dist`.
+3. שם הפרויקט הופך לכתובת, למשל `https://kids-chores.pages.dev`. הוא גלוי לכולם, ולכן כדאי לבחור שם שלא מזהה אתכם.
 
 ### 2. Google Cloud
 1. יוצרים פרויקט ב-[Google Cloud](https://console.cloud.google.com) ומפעילים את Google Drive API.
