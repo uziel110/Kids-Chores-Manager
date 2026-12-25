@@ -33,6 +33,14 @@ function parTab(name, btn) {
   if (name === 'children') loadChildTable();
   if (name === 'chores')   { loadChoreTable(); _resetChorePanel(); }
   if (name === 'rewards')  loadRewardTable();
+  if (name === 'data')     loadSettingsTab();
+}
+
+/* ── Settings tab ── */
+function loadSettingsTab() {
+  const exam = document.getElementById('mishnaExamSettings'), ai = document.getElementById('mishnaAiSettings');
+  if (exam && typeof MishnaExam !== 'undefined') MishnaExam.renderSettings(exam);
+  if (ai && typeof MishnaAI !== 'undefined') MishnaAI.renderSettings(ai);
 }
 
 /* ── Approvals ── */
@@ -868,8 +876,12 @@ async function loadMishnaSettingsPanel() {
   const taskByChild = {};
   for (const t of tasks) taskByChild[t.child_id] = t;
 
-  // הגדרות הבחינה והשירות לא תלויות בילד, ולכן מוצגות גם לפני שנוסף ילד
-  el.innerHTML = `${children.length ? `
+  if (!children.length) {
+    el.innerHTML = '<div class="empty"><div class="empty-ico">👦</div><p>אין ילדים רשומים</p></div>';
+    return;
+  }
+
+  el.innerHTML = `
     <div style="font-size:13px;color:var(--muted);margin-bottom:14px">
       הגדר עבור אילו ילדים פועל לימוד משניות וכמה נקודות מקבלים לכל משנה שתאושר.
     </div>
@@ -901,11 +913,7 @@ async function loadMishnaSettingsPanel() {
             </div>
           </div>`;
       }).join('')}
-    </div>` : '<div class="empty"><div class="empty-ico">👦</div><p>אין ילדים רשומים. מוסיפים ילד בלשונית "ילדים".</p></div>'}
-    <div id="mishnaExamSettings"></div>
-    <div id="mishnaAiSettings"></div>`;
-  if (typeof MishnaExam !== 'undefined') MishnaExam.renderSettings(document.getElementById('mishnaExamSettings'));
-  if (typeof MishnaAI !== 'undefined') MishnaAI.renderSettings(document.getElementById('mishnaAiSettings'));
+    </div>`;
 }
 
 async function toggleMishnaChild(childId, taskId, chk) {

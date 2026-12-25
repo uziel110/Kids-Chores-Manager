@@ -100,7 +100,7 @@
     const c = load() || { on: false, url: '', key: '', model: '', kind: 'transcribe' };
     el.innerHTML = `
       <details class="ai-box" ${c.on ? 'open' : ''}>
-        <summary>🔌 זיהוי דיבור דרך שירות אחר ${c.on ? '<b class="ai-on">פעיל</b>' : '(לא חובה)'}</summary>
+        <summary>🔌 חיבור API לזיהוי דיבור ${c.on ? '<b class="ai-on">פעיל</b>' : '(לא חובה)'}</summary>
         <p>בלי הגדרה, הבחינה משתמשת בזיהוי הדיבור של הדפדפן. אם יש לכם מפתח API של שירות שמתמלל עברית, אפשר לחבר אותו כאן.</p>
         <p>מתאים לשירות שמקבל הקלטה במבנה הנפוץ של OpenAI. מודל שמקבל רק טקסט לא יתאים.</p>
         <div class="fg"><label for="aiKind">סוג החיבור</label><select id="aiKind">
