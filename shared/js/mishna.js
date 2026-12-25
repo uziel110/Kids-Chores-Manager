@@ -284,7 +284,7 @@ const _examSummary = i => i.exam && typeof MishnaExam !== 'undefined' ? MishnaEx
 
 function msStartExam(itemId) {
   const item = MS.childItems.find(i => i.id === itemId);
-  if (item) MishnaExam.open(item, exam => msMarkDone(itemId, exam));
+  if (item) MishnaExam.open(item, exam => msMarkDone(itemId, exam), S.currentChild);
 }
 
 async function msMarkDone(itemId, exam = null) {

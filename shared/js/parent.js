@@ -906,7 +906,9 @@ async function loadMishnaSettingsPanel() {
           </div>`;
       }).join('')}
     </div>
+    <div id="mishnaExamSettings"></div>
     <div id="mishnaAiSettings"></div>`;
+  if (typeof MishnaExam !== 'undefined') MishnaExam.renderSettings(document.getElementById('mishnaExamSettings'));
   if (typeof MishnaAI !== 'undefined') MishnaAI.renderSettings(document.getElementById('mishnaAiSettings'));
 }
 

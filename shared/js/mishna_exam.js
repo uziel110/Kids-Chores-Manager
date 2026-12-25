@@ -2,7 +2,8 @@
    mishna_exam.js — בחינה בעל פה על משנה אחת
    הילד אומר, mishna_engine.js משווה לנוסח. שמיעה לבדה אף פעם לא קובעת טעות:
    שואלים את הילד, ומה שנשאר בספק מועבר להחלטת ההורה.
-   מבחוץ: MishnaExam.hasText(item), open(item, onSend), summaryHtml(exam)
+   מבחוץ: MishnaExam.hasText(item), open(item, onSend, child), summaryHtml(exam),
+   renderSettings(el) להגדרות בפאנל ההורים
 ═══════════════════════════════════════════════ */
 (function () {
   const M = window.Mishna, SR = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -20,8 +21,9 @@
   }
 
   /* ══════════ האזנה דרך הדפדפן ══════════ */
-  let filterOn = localStorage.getItem('mishna_filter') === '1';
-  const setFilter = v => { filterOn = v; localStorage.setItem('mishna_filter', v ? '1' : '0'); };
+  const FILTER = 'mishna_filter';
+  const filterOn = () => localStorage.getItem(FILTER) === '1';
+  let filterFailed = false; // המסנן לא עבד במכשיר הזה: ממשיכים בלעדיו עד הטעינה הבאה, בלי לשנות את הגדרת ההורה
   // כרום סוגר את הזיהוי בעצמו אחרי שקט. פותחים אותו שוב, עד שלוחצים "סיימתי".
   function listen(onLive, onDone, seed) {
     const android = /Android/i.test(navigator.userAgent), segs = seed || [];
@@ -29,7 +31,7 @@
     const shut = () => { if (mic) mic.close(); mic = null; };
     const blocked = () => (mic ? mic.gate.blocked : 0);
     const finish = () => { if (dead) return; dead = true; clearTimeout(timer); flush(); const b = blocked(); shut(); onDone(segs, error, { blocked: b }, stopped); };
-    const drop = () => { dropped = true; setFilter(false); shut(); };
+    const drop = () => { dropped = true; filterFailed = true; shut(); };
     // תוצאה זמנית שלא נסגרה נשמרת, בביטחון לא ידוע
     const flush = () => { if (live.trim()) push([{ text: live, conf: 0 }]); live = ''; };
     const push = alts => {
@@ -73,7 +75,7 @@
       if (mic) { try { rec.start(mic.track); return; } catch { drop(); } }
       rec.start();
     }
-    if (!(filterOn && Mic.supported())) open();
+    if (!filterOn() || filterFailed || !Mic.supported()) open();
     else Mic.open().then(m => { if (dead) return m.close(); mic = m; if (stopped) return finish(); open(); })
       .catch(() => { if (dead) return; if (stopped) return finish(); drop(); try { open(); } catch { finish(); } });
     return {
@@ -90,30 +92,39 @@
   };
 
   /* ══════════ מסך הבחינה ══════════ */
-  function open(item, onSend) {
+  const OWL = `<svg class="mx-owl" viewBox="0 0 120 124" aria-hidden="true">
+    <g class="ears"><path d="M24 40 20 8l26 16z" fill="#7C5CE0"/><path d="M96 40l4-32-26 16z" fill="#7C5CE0"/></g>
+    <ellipse cx="60" cy="70" rx="46" ry="48" fill="#A78BFA"/><ellipse cx="60" cy="88" rx="29" ry="27" fill="#EFE8FF"/>
+    <path d="M15 66q-11 24 9 41 9-20 0-41zM105 66q11 24-9 41-9-20 0-41z" fill="#7C5CE0"/>
+    <path d="M47 82l5 5 5-5M63 82l5 5 5-5M55 94l5 5 5-5" fill="none" stroke="#C9B8F7" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="42" cy="52" r="19" fill="#fff"/><circle cx="78" cy="52" r="19" fill="#fff"/>
+    <g class="eyes"><circle cx="44" cy="53" r="9" fill="#2D2D2D"/><circle cx="76" cy="53" r="9" fill="#2D2D2D"/><circle cx="47" cy="50" r="3" fill="#fff"/><circle cx="79" cy="50" r="3" fill="#fff"/></g>
+    <path class="glad" d="M33 55q9-12 18 0M69 55q9-12 18 0" fill="none" stroke="#2D2D2D" stroke-width="5" stroke-linecap="round"/>
+    <path d="M53 62h14l-7 12z" fill="#FF8C42"/><path d="M42 117v5M50 117v5M70 117v5M78 117v5" stroke="#FF8C42" stroke-width="5" stroke-linecap="round"/></svg>`;
+
+  function open(item, onSend, child) {
     const root = document.createElement('div'), title = `${item.masechet} פרק ${heNum(item.perek_num)} משנה ${heNum(item.mishna_num)}`;
     root.className = 'mx'; root.setAttribute('role', 'dialog'); root.setAttribute('aria-modal', 'true'); root.setAttribute('aria-label', 'בחינה: ' + title);
     root.innerHTML = `
-      <div class="mx-top"><h2>🎤 ${esc(title)}</h2><button type="button" class="mx-x" data-a="close" aria-label="סגירת הבחינה">✕</button></div>
+      <div class="mx-top"><h2>📖 ${esc(title)}</h2><button type="button" class="mx-x" data-a="close" aria-label="סגירת הבחינה">✕</button></div>
       <div class="mx-body">
         <div data-e="stage" class="mx-stage">
-          <p data-e="ask" class="mx-ask" aria-live="polite">טוען את המשנה…</p>
-          <div data-e="opts" class="mx-opts" hidden></div>
-          <button type="button" data-a="rec" data-e="rec" class="mx-rec" disabled>התחלה</button>
-          <p data-e="live" class="mx-live"></p>
-          <p data-e="msg" class="mx-msg" role="alert" hidden></p>
-          <div class="mx-row">
-            <button type="button" data-a="held" data-e="held" hidden>סיימתי, אפשר לבדוק</button>
-            <button type="button" data-a="browser" data-e="browser" hidden>להמשיך עם זיהוי הדפדפן</button>
-            <button type="button" data-a="skip" data-e="skip" hidden>דילוג</button>
-            <button type="button" data-a="peek" data-e="peek">הצגת המשנה</button>
-            <button type="button" data-a="filter" data-e="filter" hidden></button>
-          </div>
+          <div class="mx-talk">${OWL}<div class="mx-bubble">
+            <p data-e="ask" class="mx-ask" aria-live="polite">רגע, פותחים את המשנה…</p>
+            <p data-e="msg" class="mx-msg" role="alert" hidden></p>
+          </div></div>
           <p data-e="full" class="mx-text" hidden></p>
-          <p data-e="where" class="mx-small"></p>
+          <div data-e="opts" class="mx-opts" hidden></div>
+          <div data-e="path" class="mx-path" aria-hidden="true" hidden><i></i><span class="mx-kid">${avatarHtml(child)}</span><b>⭐</b></div>
+          <button type="button" data-a="rec" data-e="rec" class="mx-rec" disabled></button>
+          <div class="mx-row">
+            <button type="button" data-a="held" data-e="held" class="main" hidden>✅ סיימתי, אפשר לבדוק</button>
+            <button type="button" data-a="browser" data-e="browser" hidden>🎤 לנסות בלי השירות</button>
+            <button type="button" data-a="skip" data-e="skip" hidden>⏭️ דילוג</button>
+            <button type="button" data-a="peek" data-e="peek"></button>
+          </div>
         </div>
-        <div data-e="out" hidden></div>
-        <p class="mx-small mx-credit">נוסח המשנה: תורת אמת, דרך <a href="https://www.sefaria.org/texts/Mishnah" target="_blank" rel="noopener">ספריא</a>, ברישיון <a href="https://creativecommons.org/licenses/by-nc/4.0/deed.he" target="_blank" rel="noopener">CC BY-NC</a>, לשימוש לא מסחרי.</p>
+        <div data-e="out" class="mx-out" hidden></div>
       </div>`;
     document.body.append(root);
     const before = document.activeElement, el = {};
@@ -124,17 +135,17 @@
 
     const note = t => { el.msg.textContent = t; el.msg.hidden = !t; };
     const show = (a, b) => words.slice(a, b).map(w => w.show).join(' ');
-    const peek = v => { el.full.hidden = !v; el.peek.textContent = v ? 'הסתרת המשנה' : 'הצגת המשנה'; };
+    const peek = v => { el.full.hidden = !v; el.peek.textContent = v ? '🙈 להסתיר' : '👀 להציץ במשנה'; };
+    const big = (icon, label) => { el.rec.innerHTML = `<i aria-hidden="true">${icon}</i><b>${label}</b>`; };
+    const WAVE = '<u></u><u></u><u></u><u></u><u></u>';
+    // הדמות של הילד מתקדמת לפי מספר המילים שנשמעו, בלי להראות את התמלול
+    const walk = n => el.path.style.setProperty('--p', Math.min(1, n / (words.length || 1)));
     function button() {
-      el.rec.classList.toggle('on', !!session); el.rec.disabled = !words.length || !canHear();
-      el.rec.textContent = session ? 'סיימתי' : st && st.phase === 'check' ? 'הקלטה' : 'התחלה';
-      el.filter.hidden = !!ai || !SR || !Mic.supported() || !!session; el.filter.textContent = 'סינון רעשי רקע: ' + (filterOn ? 'פועל' : 'כבוי');
+      root.classList.toggle('hearing', !!session); el.rec.disabled = !words.length || !canHear();
+      if (session) big(WAVE, 'סיימתי'); else big('🎤', held ? 'המשך' : st && st.phase === 'check' ? 'לענות' : 'התחלה');
+      el.path.hidden = !(session || held) || !!ai || !st || st.phase !== 'first';
     }
     const canHear = () => window.isSecureContext && !!(ai || SR);
-    function setWhere() {
-      el.where.textContent = !canHear() ? '' : ai ? `הקול נשלח לתמלול אל ${MishnaAI.host(ai)}, לפי הגדרת ההורה.`
-        : 'את הזיהוי עושה הדפדפן. בכרום הקול נשלח בדרך כלל לשרתי גוגל. האפליקציה לא שומרת הקלטה.';
-    }
     function abort() { if (session) session.kill(); session = null; held = null; el.held.hidden = true; }
     function close() { if (closed) return; closed = true; abort(); clearInterval(awake); document.removeEventListener('keydown', onKey); root.remove(); if (before && before.focus) before.focus(); }
     const onKey = e => { if (e.key === 'Escape') close(); };
@@ -144,36 +155,38 @@
       abort(); st = { phase: 'first', res: null, queue: [], asked: 0, k: 0 };
       attempts[item.id] = (attempts[item.id] || (item.exam && item.exam.attempts) || 0) + 1;
       el.stage.hidden = false; el.out.hidden = true; el.skip.hidden = true; el.opts.hidden = true; el.rec.hidden = false; el.peek.hidden = false; el.browser.hidden = true;
-      el.live.textContent = ''; note(''); peek(false); setWhere();
-      el.ask.textContent = 'לוחצים על הכפתור, אומרים את המשנה בעל פה, ולוחצים שוב בסוף.';
+      walk(0); note(''); peek(false);
+      el.ask.textContent = 'מוכנים? לוחצים על המיקרופון ואומרים את המשנה בעל פה.';
       if (!window.isSecureContext) note('המיקרופון עובד רק באתר מאובטח (https) או במחשב שעליו האפליקציה מותקנת.');
       else if (!canHear()) note('בדפדפן הזה אין זיהוי דיבור. פתחו את האפליקציה בכרום.');
       button();
     }
 
     function record() {
-      if (session) { el.rec.disabled = true; el.rec.textContent = 'רגע…'; session.stop(); return; }
+      if (session) { el.rec.disabled = true; big('⏳', 'רגע…'); el.ask.textContent = 'בודק…'; session.stop(); return; }
       const seed = held && held.segs; held = null; el.held.hidden = true; el.browser.hidden = true;
-      note(''); peek(false); el.live.textContent = seed ? 'ממשיכים, מקשיב…' : 'מקשיב…';
+      const asked = el.ask.innerHTML;
+      note(''); peek(false);
+      if (st.phase === 'first') el.ask.textContent = 'אני מקשיב. בסוף לוחצים שוב על הכפתור.';
       const onDone = (segs, err, info, byUser) => {
         if (session !== mine || closed) return;
-        session = null; button(); el.live.textContent = '';
+        session = null; button(); el.ask.innerHTML = asked;
         if (!byUser && segs.length) return pause(segs, err, info);
         if (err && err.service) { note(`התמלול לא הצליח. ${err.service}`); el.browser.hidden = !SR; }
         else if (err) note(ERR[err] || 'הזיהוי הפסיק לעבוד. נסו שוב.');
         else if (!segs.length) note('לא שמעתי כלום. התקרבו למיקרופון ונסו שוב.');
         if (segs.length) take(segs, info);
       };
-      const onLive = t => { el.live.textContent = ai ? t : '…' + t.trim().split(/\s+/).slice(-9).join(' '); };
+      const onLive = t => { if (!ai) walk(t.trim().split(/\s+/).length); };
       let mine = null;
       try { mine = session = ai ? MishnaAI.listen(onLive, onDone) : listen(onLive, onDone, seed); } catch { note('ההקלטה לא נפתחה. נסו שוב.'); }
       button();
     }
     // ההקלטה נפסקה בלי שלחצו: שומרים את מה שנאמר, ולא בודקים עד שמבקשים
     function pause(segs, err, info) {
-      held = { segs, info }; el.held.hidden = false; el.rec.textContent = 'המשך';
+      held = { segs, info }; el.held.hidden = false; button();
       const why = { network: 'החיבור לזיהוי הדיבור נותק', 'not-allowed': 'הגישה למיקרופון הופסקה', 'audio-capture': 'המיקרופון התנתק' }[err] || (err ? 'הזיהוי הפסיק לעבוד' : 'עברו שלוש דקות בלי דיבור');
-      note(`${why}. מה שנאמר עד עכשיו נשמר. לחצו "המשך" והמשיכו מהמילה האחרונה.`);
+      note(`${why}. מה שאמרת נשמר. לוחצים על "המשך" וממשיכים מהמילה האחרונה.`);
     }
 
     /* ── מהלך: דקלום, אחר כך שאלות על מה שלא ברור ── */
@@ -197,23 +210,22 @@
       while (st.k < st.queue.length && st.queue[st.k].direct && st.asked >= MAXQ) st.k++;
       if (st.k >= st.queue.length) return finish();
       const q = st.queue[st.k], whole = q.from === 0 && q.to === words.length - 1, isQ = q.type !== 'repeat';
-      el.opts.hidden = q.type !== 'choice'; el.rec.hidden = q.type === 'choice'; el.live.textContent = '';
+      el.opts.hidden = q.type !== 'choice'; el.rec.hidden = q.type === 'choice';
       if (isQ) {
         if (q.direct) st.asked++;
         // מילים אחרות שבספק לא מוצגות, כדי לא לגלות תשובה של שאלה אחרת
         const word = i => ['ok', 'skip'].includes(st.res[i].state) ? esc(words[i].show) : '…';
         const near = (a, b) => Array.from({ length: Math.max(0, b - a) }, (_, k) => word(a + k)).join(' ');
-        el.ask.innerHTML = `<span>${q.type === 'choice' ? 'לא זיהיתי טוב. מה אמרת כאן?' : q.to > q.from ? 'לא שמעתי טוב שתי מילים. מה חסר כאן?' : 'לא שמעתי טוב מילה אחת. מה חסר כאן?'}</span>
+        el.ask.innerHTML = `<span>${q.type === 'choice' ? 'מה אמרת כאן?' : q.to > q.from ? 'לא שמעתי טוב שתי מילים. מה חסר כאן?' : 'לא שמעתי טוב מילה. מה חסר כאן?'}</span>
           <span class="mx-line">${near(Math.max(0, q.from - 4), q.from)} <i class="mx-gap" role="img" aria-label="מילה חסרה"></i> ${near(q.to + 1, Math.min(words.length, q.to + 4))}</span>`;
         if (q.type === 'choice') choose(q);
       } else {
         const lead = show(Math.max(0, q.from - 4), q.from);
-        el.ask.textContent = whole ? 'לא שמעתי מספיק טוב. בואו ננסה שוב את כל המשנה.'
-          : `יש קטע שאני לא בטוח ששמעתי טוב. ${lead ? `מה בא אחרי: ״${lead}״?` : 'איך מתחילה המשנה?'} המשיכו משם בערך ${q.to - q.from + 1} מילים.`;
+        el.ask.textContent = whole ? 'לא שמעתי מספיק טוב. ננסה שוב את כל המשנה?'
+          : `לא שמעתי טוב קטע אחד. ${lead ? `מה בא אחרי ״${lead}״?` : 'איך מתחילה המשנה?'} (בערך ${q.to - q.from + 1} מילים)`;
       }
-      el.skip.hidden = false; el.skip.textContent = isQ ? 'דילוג על השאלה' : whole ? 'דילוג לתוצאה' : 'דילוג על הקטע';
+      el.skip.hidden = false;
       peek(false); el.peek.hidden = true; button();
-      if (q.type === 'choice') el.filter.hidden = true;
     }
     function choose(q) {
       const { right, list } = M.options(words, st.res, q, chapterWords);
@@ -230,7 +242,7 @@
       };
       el.opts.replaceChildren(...[...list, ''].map(t => {
         const b = document.createElement('button');
-        b.type = 'button'; b.textContent = t || 'לא זוכר'; if (!t) b.className = 'no'; b.onclick = () => answer(t);
+        b.type = 'button'; b.textContent = t || (child && child.gender === 'girl' ? '🤔 לא זוכרת' : '🤔 לא זוכר'); if (!t) b.className = 'no'; b.onclick = () => answer(t);
         return b;
       }));
     }
@@ -244,12 +256,15 @@
         findings: finds.slice(0, 15).map(f => ({ kind: f.kind, why: f.why || '', text: M.bare(f.text), said: f.said || '', added: f.added || '', before: M.bare(f.before), flip: !!f.flip }))
       };
       el.stage.hidden = true; el.out.hidden = false;
+      const [stars, cheer] = praise(exam);
       el.out.innerHTML = `
-        <div class="mx-score"><strong>${c.value ?? '?'}</strong><p>${esc(verdict(exam))}</p></div>
-        ${findingsHtml(exam)}
-        <h3>המשנה המלאה</h3>
-        <p class="mx-text">${words.map(w => { const s = res[w.i].state; return ['error', 'unclear', 'review'].includes(s) ? `<mark class="${s}">${esc(w.show)}</mark>` : esc(w.show); }).join(' ')}</p>
-        <div class="mx-row"><button type="button" class="main" data-a="send">📨 שליחה להורה לאישור</button><button type="button" data-a="again">🔄 ניסיון נוסף</button></div>`;
+        <div class="mx-win${exam.score === null ? '' : ' happy'}">${OWL}<div class="mx-bubble"><h2>${cheer}</h2>
+          ${exam.score === null ? '' : `<div class="mx-stars" role="img" aria-label="${stars} כוכבים מתוך 3">${[1, 2, 3].map(n => `<i class="${n <= stars ? 'on' : ''}">⭐</i>`).join('')}</div><p class="mx-score">הציון: <strong>${c.value}</strong></p>`}
+        </div></div>
+        ${fixesHtml(exam)}
+        <div class="mx-row big"><button type="button" class="main" data-a="send">📨 לשלוח להורים</button><button type="button" data-a="again">🔄 לנסות שוב</button></div>
+        <details class="mx-all"><summary>📖 המשנה המלאה</summary>
+        <p class="mx-text">${words.map(w => { const s = res[w.i].state; return ['error', 'unclear', 'review'].includes(s) ? `<mark class="${s}">${esc(w.show)}</mark>` : esc(w.show); }).join(' ')}</p></details>`;
       el.out.querySelector('[data-a=send]').onclick = () => { close(); onSend(exam); };
       el.out.querySelector('[data-a=again]').onclick = () => { reset(); root.scrollTo(0, 0); };
       root.scrollTo(0, 0);
@@ -262,8 +277,7 @@
         close, rec: record, peek: () => peek(el.full.hidden),
         held: () => { const h = held; held = null; el.held.hidden = true; note(''); button(); take(h.segs, h.info); },
         skip: () => { abort(); note(''); el.browser.hidden = true; st.k++; step(); },
-        filter: () => { setFilter(!filterOn); button(); },
-        browser: () => { ai = null; el.browser.hidden = true; note(''); setWhere(); button(); }
+        browser: () => { ai = null; el.browser.hidden = true; note(''); button(); }
       }[b.dataset.a] || (() => {}))();
     });
     root.querySelector('.mx-x').focus();
@@ -274,7 +288,28 @@
     }).catch(() => { el.ask.textContent = ''; note('טעינת הנוסח נכשלה. בדקו את החיבור ונסו שוב.'); });
   }
 
-  /* ══════════ ניסוח, משותף לילד ולהורה ══════════ */
+  /* ══════════ מה שהילד רואה בסוף ══════════ */
+  function praise(x) {
+    if (x.score === null) return [0, 'לא שמעתי מספיק טוב. זו לא טעות! ננסה שוב במקום שקט, קרוב למיקרופון?'];
+    const clean = !x.error && !x.review && !x.unclear;
+    return [x.score >= 95 ? 3 : x.score >= 75 ? 2 : 1, clean ? 'מושלם! 🎉' : x.score >= 90 ? 'כל הכבוד!' : x.score >= 75 ? 'יפה מאוד!' : 'התחלה טובה! עוד קצת תרגול'];
+  }
+  function fixesHtml(x) {
+    const cards = x.findings.filter(f => !['unclear', 'review'].includes(f.kind)).map(f => {
+      const T = `<b class="good">${esc(f.text)}</b>`, bad = t => `<s>${esc(t)}</s>`, place = f.before ? `<small>אחרי ״${esc(f.before)}״</small>` : '<small>בתחילת המשנה</small>';
+      const body = {
+        wrong: (f.said ? `<span>אמרת ${bad(f.said)}</span>` : '') + `<span>במשנה כתוב ${T}</span>`, missing: `<span>חסר כאן ${T}</span>`, forgot: `<span>כאן צריך לומר ${T}</span>`,
+        moved: `<span>המקום של ${T} הוא כאן</span>`, added: `<span>אמרת גם ${bad(f.added)}</span><span>וזה לא כתוב לפני ${T}</span>`
+      }[f.kind] || `<span>${T}</span>`;
+      return `<li>${f.kind === 'added' ? '' : place}${body}${f.flip ? '<em>שימו לב, זה הופך את ההלכה!</em>' : ''}</li>`;
+    });
+    const list = k => x.findings.filter(f => f.kind === k).map(f => `״${esc(f.text)}״`).join(', ');
+    const soft = [['unclear', 'לא שמעתי טוב', 'זו לא טעות.'], ['review', 'לא בטוח ששמעתי נכון', 'ההורים יחליטו.']]
+      .filter(([k]) => list(k)).map(([k, a, b]) => `<p class="mx-soft">👂 ${a}: ${list(k)}. ${b}</p>`).join('');
+    return (cards.length ? `<h3>${cards.length === 1 ? 'דבר אחד לתקן' : 'מה לתקן'}</h3><ul class="mx-fix">${cards.join('')}</ul>` : '') + soft;
+  }
+
+  /* ══════════ מה שההורה רואה באישור ══════════ */
   function verdict(x) {
     if (x.score === null) return 'לא נשמע מספיק כדי לתת ציון. זה לא אומר שהייתה טעות. כדאי לנסות שוב במקום שקט וקרוב למיקרופון.';
     const errs = x.findings.filter(f => !['unclear', 'review'].includes(f.kind)).length, out = [errs ? many(errs, 'טעות אחת.', 'טעויות.') : x.review ? 'אין טעויות ודאיות.' : 'לא נמצאו טעויות.'];
@@ -303,5 +338,18 @@
     return `<details class="mx-sum"><summary>🎤 ציון בבחינה: <strong>${x.score === null ? 'אין' : esc(x.score)}</strong>${x.review ? ' (זמני)' : ''}${x.attempts > 1 ? ` • ניסיון ${esc(x.attempts)}` : ''}</summary><p>${esc(verdict(x))}</p>${findingsHtml(x)}${asked}</details>`;
   }
 
-  window.MishnaExam = { hasText, open, summaryHtml };
+  /* ══════════ הגדרות בפאנל ההורים ══════════ */
+  function renderSettings(el) {
+    const can = !!SR && Mic.supported();
+    el.innerHTML = `
+      <div class="ai-box mx-set"><h3>🎤 בחינה בעל פה</h3>
+        <label class="mx-set-row"><span class="toggle-switch"><input type="checkbox" id="mxFilter" ${can && filterOn() ? 'checked' : ''} ${can ? '' : 'disabled'}><span class="toggle-slider"></span></span>
+          <span><b>סינון רעשי רקע</b><br>${can ? 'מחליש קולות רחוקים מהמיקרופון. חל על המכשיר הזה בלבד, ורק עם זיהוי הדיבור של הדפדפן.' : 'לא זמין בדפדפן הזה. צריך כרום עדכני במחשב.'}</span></label>
+        <p>את זיהוי הדיבור עושה הדפדפן. בכרום הקול נשלח בדרך כלל לשרתי גוגל. האפליקציה לא שומרת הקלטות.</p>
+        <p>נוסח המשנה: תורת אמת, דרך <a href="https://www.sefaria.org/texts/Mishnah" target="_blank" rel="noopener">ספריא</a>, ברישיון <a href="https://creativecommons.org/licenses/by-nc/4.0/deed.he" target="_blank" rel="noopener">CC BY-NC</a>, לשימוש לא מסחרי.</p>
+      </div>`;
+    el.querySelector('#mxFilter').onchange = e => { filterFailed = false; localStorage.setItem(FILTER, e.target.checked ? '1' : '0'); };
+  }
+
+  window.MishnaExam = { hasText, open, summaryHtml, renderSettings };
 })();

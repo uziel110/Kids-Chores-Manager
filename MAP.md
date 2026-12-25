@@ -126,7 +126,7 @@ REWARD PHOTO → TOGGLE SWITCH → CHORE FILTER BAR → KEYFRAMES → RESPONSIVE
 **Emoji picker**: `buildEmojiPicker()`, `switchEmojiCat()`, `renderEmojiGrid()`, `pickEmoji()`, `toggleEmojiPicker()`, `closeEmojiPicker()`
 
 ### בחינת משניות בעל פה (shared/js, shared/mishna)
-- `mishna_exam.js` — מסך הבחינה, הציון והניסוח. נפתח מהכפתור "🎤 היבחן" ב-`mishna.js`, והתוצאה נשמרת ב-`item.exam` ומוצגת להורה באישורים
+- `mishna_exam.js` — מסך הבחינה, הציון והניסוח. נפתח מהכפתור "🎤 היבחן" ב-`mishna.js`, והתוצאה נשמרת ב-`item.exam` ומוצגת להורה באישורים. `renderSettings` מציג בפאנל ההורים את סינון הרעשים, מידע על הקול וקרדיט לנוסח (חובה לפי הרישיון)
 - `mishna_engine.js` — השוואה של מה שנשמע לנוסח. שמיעה לבדה לא קובעת טעות
 - `mishna_mic.js` — סינון רעשי רקע (כרום במחשב בלבד)
 - `mishna_ai.js` — חיבור לא חובה לשירות תמלול לבחירת ההורה, נשמר רק בדפדפן
