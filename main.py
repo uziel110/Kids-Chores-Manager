@@ -1156,13 +1156,14 @@ async def mishna_claim(payload: MishnaClaimModel):
     return created
 
 @app.post("/api/mishna/items/{iid}/done")
-async def mishna_item_done(iid: str):
+async def mishna_item_done(iid: str, payload: dict = {}):
     data = load_data()
     _migrate_mishna(data)
     for i in data["mishna_items"]:
         if i["id"] == iid and i["status"] in ("claimed", "needs_review"):
             i["status"] = "child_done"
             i["child_done_at"] = now_str()
+            i["exam"] = payload.get("exam")  # oral exam result, None when the child wasn't examined
             save_data(data)
             return i
     raise HTTPException(404, "Not found or wrong status")

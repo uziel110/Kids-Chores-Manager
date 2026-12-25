@@ -1,0 +1,6 @@
+.nav-btns [hidden],.cloud-panel[hidden]{display:none!important}
+.cloud-panel{background:var(--card);border-radius:var(--r);box-shadow:var(--shadow);padding:16px 18px;font-size:14px;line-height:1.55}
+.cloud-panel p{margin:6px 0;overflow-wrap:anywhere}
+.modal .cloud-kids{margin:12px 0;font-weight:700}
+.web-foot{margin-top:48px;padding:16px 0;border-top:1px solid var(--border);text-align:center;font-size:13px;color:#6b6b6b}
+.web-foot a{color:inherit}

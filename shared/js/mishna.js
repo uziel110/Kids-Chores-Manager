@@ -198,6 +198,8 @@ function _renderMyMishnas(items) {
         return `<div class="ms-item-card ${_statusClass(i.status)}">
           <div class="ms-item-ref">משנה ${heNum(i.mishna_num)}</div>
           <div class="ms-item-status">${_statusLabel(i.status)}</div>
+          ${_examBadge(i)}
+          ${canDone && _canExam(i) ? `<button class="ms-exam-btn" onclick="msStartExam('${i.id}')">🎤 היבחן</button>` : ''}
           ${canDone    ? `<button class="ms-done-btn" onclick="msMarkDone('${i.id}')">✋ למדתי!</button>` : ''}
           ${canRelease ? `<button class="ms-release-btn" onclick="msReleaseItem('${i.id}')">↩ שחרר</button>` : ''}
         </div>`;
@@ -274,9 +276,20 @@ async function msClaimSelected() {
   } catch (e) { toast(e.message || 'שגיאה', 'err'); }
 }
 
-async function msMarkDone(itemId) {
+/* ── oral exam (mishna_exam.js, optional) ── */
+const _canExam   = i => typeof MishnaExam !== 'undefined' && MishnaExam.hasText(i);
+const _examBadge = i => i.exam && i.status !== 'claimed'
+  ? `<div class="ms-exam-badge">🎤 ${i.exam.score ?? '?'}</div>` : '';
+const _examSummary = i => i.exam && typeof MishnaExam !== 'undefined' ? MishnaExam.summaryHtml(i.exam) : '';
+
+function msStartExam(itemId) {
+  const item = MS.childItems.find(i => i.id === itemId);
+  if (item) MishnaExam.open(item, exam => msMarkDone(itemId, exam), S.currentChild);
+}
+
+async function msMarkDone(itemId, exam = null) {
   try {
-    const updated = await api(`/api/mishna/items/${itemId}/done`, 'POST');
+    const updated = await api(`/api/mishna/items/${itemId}/done`, 'POST', exam ? { exam } : null);
     const idx = MS.childItems.findIndex(i => i.id === itemId);
     if (idx >= 0) MS.childItems[idx] = { ...MS.childItems[idx], ...updated };
     toast('⏳ נשלח להורה לאישור!', 'ok');
@@ -360,6 +373,7 @@ async function loadMishnaPending() {
           ${i.masechet} · פרק ${heNum(i.perek_num)} · משנה ${heNum(i.mishna_num)}
         </div>
         <div style="font-size:11px;color:var(--muted)">⭐ ${i.task?.points_per_mishna || 10} נקודות</div>
+        ${_examSummary(i)}
       </div>
       <div class="appr-btns">
         <button class="btn-appr" onclick="approveMishnaItem('${i.id}')">✔ אשר</button>
@@ -385,6 +399,7 @@ async function loadMishnaPendingInApprovals() {
         <div class="appr-name">${avatarHtml(i.child)} ${i.child?.name || ''}</div>
         <div class="appr-sub">${i.masechet} · פרק ${heNum(i.perek_num)} · משנה ${heNum(i.mishna_num)}</div>
         <div style="font-size:11px;color:var(--muted)">⭐ ${i.task?.points_per_mishna || 10} נקודות</div>
+        ${_examSummary(i)}
       </div>
       <div class="appr-btns">
         <button class="btn-appr" onclick="approveMishnaItem('${i.id}',true)">✔ אשר</button>
